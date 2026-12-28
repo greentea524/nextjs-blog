@@ -15,26 +15,26 @@
   },
   "dependencies": {
     "gray-matter": "^4.0.3",
-    "next": "16.3.5",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
-    "rehype-pretty-code": "^0.14.5",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rehype-pretty-code": "^0.14.6",
     "rehype-stringify": "^10.0.1",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
-    "shiki": "^4.4.3",
+    "shiki": "^4.8.2",
     "unified": "^11.0.5",
-    "unist-util-visit": "^5.1.0",
+    "unist-util-visit": "^5.2.0",
     "vfile": "^6.0.3"
   },
   "devDependencies": {
     "@types/hast": "^3.0.5",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "@types/node": "^22",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "eslint": "^9",
-    "eslint-config-next": "16.3.5",
+    "eslint-config-next": "16.5.3",
     "typescript": "^5"
   }
 }

@@ -5,7 +5,7 @@
  * string value could otherwise close the element early and break the page.
  */
 export default function JsonLd({ data }: { data: Record<string, unknown> }) {
-  const json = JSON.stringify(data).replace(/</g, "\u003c");
+  const json = JSON.stringify(data).replace(/</g, "\\u003c");
 
   return (
     <script
