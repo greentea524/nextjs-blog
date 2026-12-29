@@ -1,17 +1,17 @@
 ---
 title: "No images, no audio files, no engine: building Ding! as a 1930s cartoon rhythm fight"
 date: "2026-12-28"
-excerpt: "Ding! is a four-boss rhythm game in the style of a 1930s cartoon — drawn with boiling ink over watercolor washes, scored by a Web Audio dance band on virtual film, and balanced by simulated human bots in ~117 kB of TypeScript."
+excerpt: "Ding! is an eight-boss rhythm game across two hotel floors in the style of a 1930s cartoon — drawn with boiling ink over watercolor washes, scored by a Web Audio dance band on virtual film, and balanced by simulated human bots in ~191 kB of TypeScript."
 tags: ["Game Dev", "Web Audio", "Canvas", "Testing", "Architecture"]
 ---
 
 The [Web Games](https://github.com/greentea524/games) repository started with [five Game Boy–styled Phaser cartridges](/nextjs-blog/posts/building-5-game-boy-games-in-one-web-shell/) and later grew [six 3D games on three.js](/nextjs-blog/posts/six-3d-games-on-one-threejs-stage/). The newest addition — **[Ding!](https://greentea524.github.io/games/ding/)**, a rhythm boss rush styled after a 1930s rubber-hose cartoon — drops both engines.
 
-It runs on a plain HTML5 2D canvas and the Web Audio API. There are no PNG spritesheets, no MP3 tracks, no web fonts, and no physics or audio libraries. Everything — four hotel rooms, five animated characters, an original 1930s dance-band score, sound effects, film grain, and custom title lettering — lives in 24 TypeScript modules (~6,500 lines) that compile down to a single **~117 kB** JavaScript bundle.
+It runs on a plain HTML5 2D canvas and the Web Audio API. There are no PNG spritesheets, no MP3 tracks, no web fonts, and no physics or audio libraries. Everything — eight hotel rooms across two floors, nine animated characters, eight original 1930s dance-band arrangements, sound effects, film grain, storybook stills, and custom title lettering — lives in 33 TypeScript modules (~9,800 lines) that compile down to a single **~191 kB** JavaScript bundle.
 
-Building a stylized cartoon rhythm game under that constraint forced four interesting design decisions: how to stretch one mechanic across four bosses, how to fake 1930s cel animation on a 2D canvas, how to synthesize a period dance band that will not stutter on a phone, and how to unit-test both fairness and music theory without opening a browser.
+Building a stylized cartoon rhythm game under that constraint forced four interesting design decisions: how to stretch one mechanic across eight bosses, how to fake 1930s cel animation on a 2D canvas, how to synthesize a period dance band that will not stutter on a phone, and how to unit-test both fairness and music theory without opening a browser.
 
-## One rule, stretched across four bosses
+## One rule, stretched across eight bosses
 
 You play a brass hotel desk bell wearing a bellhop's hat (the hat is the plunger) standing on one of three inlaid brass spots on the floor. Every fight in the game obeys one rule:
 
@@ -20,7 +20,9 @@ You play a brass hotel desk bell wearing a bellhop's hat (the hat is the plunger
 
 Pressing ring within `±75 ms` of the beat scores a **Perfect** (`DING!`) and deals double damage. Ringing on nothing leaves the bell dizzy for `0.66 s`, so mashing fails.
 
-Everything about a stage lives in compact beat tables inside `ding/stages.ts`. Each stage after the first adds one twist to that rule without changing the controls:
+Everything about a stage lives in compact beat tables inside `ding/stages.ts`. The hotel is split into two floors — four rooms upstairs and four staff rooms downstairs — and each stage after the first adds one distinct twist to that rule without changing the controls:
+
+### Upstairs
 
 | Stage | Room & rhythm | Twist added to the rule |
 |---|---|---|
@@ -29,21 +31,34 @@ Everything about a stage lives in compact beat tables inside `ding/stages.ts`. E
 | **The Chandelier** | The ballroom — waltz in D minor (3/4) | Swings on a ceiling chain and sweeps across lanes a beat apart, always starting on beat 1 of a waltz bar |
 | **The Bill** | The checkout — stomp in A minor (4/4) | **Interest**: rung-back items are stamped and sent back two beats later, sometimes grown into big hazards; in round 3 it folds into a paper dart with two rallies in the air at once |
 
-A single step in a pattern table carries just the landing beat, the hazard kind, the target spot (`'a'`, `'b'`, `'c'`, `'near'`, `'far'`, `'you'`, or a fixed lane), and an optional `'back'` flag for The Bill's return volleys:
+### Downstairs
+
+| Stage | Room & rhythm | Twist added to the rule |
+|---|---|---|
+| **The Washing Machine** | The laundry — washboard polka in G (4/4) | **A clothesline**: items ride in overhead along a moving line (reversing direction in round 2) so you read them far ahead before they drop onto their spots; in round 3 the machine climbs onto the line itself |
+| **The Switchboard** | The phone room — quickstep in B♭ (4/4) | **Crossed lines**: plugs a cord in over a target spot, then may unplug and move it to another spot before throwing — only the last plug counts |
+| **The Boiler** | The boiler room — 12-bar boogie in D (4/4) | **A hot floor**: steam jets shut off floor spots for several beats, shrinking your escape room before the lid blows off in round 3 and bounces across the floor |
+| **The Fire Bell** | The fire door — chase in G minor (4/4) | **Echo rhythm**: *"The lift asks where, and this asks when."* Lamps stay lit so the lane is clear, while flight time shrinks to `0.6–0.75` beats — faster than visual reaction — so you answer by repeating the exact syncopated rhythm clanged a bar earlier |
+
+Every boss still compiles down to the same four-element step tuple (`[beat, kind, where, how]`), whether `'back'` flags a returning Bill volley, `{ first: 'a' }` marks a Switchboard cord's initial plug before a swap, or a number sets how many beats a Boiler steam jet locks down a spot:
 
 ```ts
-// From ding/stages.ts — The Bill, round 2 ("And now with interest")
-patterns: [
-  [[0, 'small', 'a'], [2, 'big', 'a', 'back'], [4, 'small', 'b']],
-  [[0, 'small', 'a'], [2, 'small', 'b', 'back'], [4, 'big', 'b', 'back'], [5, 'small', 'a']],
-]
+// From ding/stages.ts — the same table syntax drives both floors
+// The Bill, round 2 ("And now with interest")
+[[0, 'small', 'a'], [2, 'small', 'b', 'back'], [4, 'big', 'b', 'back'], [5, 'small', 'a']]
+
+// The Switchboard, round 2 (two cords swapping places)
+[[0, 'small', 'a', { first: 'b' }], [0, 'big', 'b', { first: 'a' }], [2, 'small', 'a']]
+
+// The Boiler, round 2 (both outer spots shut by steam for 5 beats)
+[[0, 'steam', 'near', 5], [0, 'steam', 'far', 5], [1, 'small', 1], [2, 'small', 1], [4, 'small', 1]]
 ```
 
 ### Easy teaches Hard
 
 Rather than writing separate easy patterns, **Easy** transforms the same stage tables in `stageOf()`: it scales tempo to `0.82×` (so Easy's final round runs near Hard's opening pace), trims hits per phase, widens late-ring forgiveness from `100 ms` to `150 ms`, extends post-hit invulnerability, and mends all three hearts between phases instead of one. Because the patterns never change, everything a player learns on Easy transfers directly to Hard.
 
-All of `ding/rules.ts` imports nothing from the DOM or audio layer and sub-steps internally at `1/120 s` (`Math.min(dt, 1 / 120)`). That keeps timing windows identical whether a screen runs at 20, 60, or 240 fps — and makes the entire game playable headless in Node.
+All of `ding/rules.ts` imports nothing from the DOM or audio layer and sub-steps internally at `1/120 s` (`Math.min(dt, 1 / 120)`). That keeps timing windows identical whether a screen runs at 20, 60, or 240 fps — and makes all eight fights playable headless in Node.
 
 ## Faking 1930s film on a 2D canvas
 
@@ -60,14 +75,15 @@ export const held = (age: number, rate = 12) => Math.floor(age * rate + 1e-6) / 
 
 Where the bell or a flying projectile *is* interpolates smoothly every frame because that is what the player reacts to. How a character is *posed* — squash, stretch, eyes, gloves, mouth — quantizes to 12 drawings per second, anchored to the moment an action started (`held(time - f.ring.at)`) so a keypress lands on drawing zero immediately instead of waiting for a global twelfth.
 
-On top of that, `ding/ink.ts` gives every outline a **boiling line**: `newDrawing(Math.floor(clock * 9), calm)` advances a deterministic hash (`wob()`) nine times a second so closed Bézier contours (`smooth()`) and ellipses jitter slightly as if traced fresh on every cel. Under `prefers-reduced-motion`, `wob()` returns `0` and screen shake disables cleanly.
+On top of that, `ding/ink.ts` gives every outline a **boiling line**: `newDrawing(Math.floor(clock * 9), calm)` advances a deterministic hash (`wob()`) nine times a second so closed Bézier contours (`smooth()`) and ellipses jitter slightly as if traced fresh on every cel. Under `prefers-reduced-motion` — or when toggled off in the Options panel (`ding/options.ts`) — `wob()` returns `0` and screen shake or film grain disable cleanly.
 
 ### Cel-shaded ink over half-resolution watercolor
 
 Readability comes from treating characters and rooms with opposite rendering rules:
 
 - **Foreground (`ink.ts`, `art.ts`, boss files):** flat saturated fills, thick round-capped ink strokes (`LW = 6.5`), rubber-hose limbs drawn as single quadratic curves with no elbows (`hose()`), pie-cut eyes (a wedge cut out of the pupil for the glint), and cel shading rendered by clipping to the shape and re-filling it offset by `[-12, -12]` (`cel()`). Every character carries cream highlights so silhouettes stay legible against red or blue rooms.
-- **Background (`paint.ts`, `rooms.ts`):** no black ink anywhere, muted palette, pale behind the boss so its outline reads cleanly. Each room is painted **once per viewport resize** onto an offscreen canvas at `0.62×` resolution: polygons receive three slightly jittered translucent coats (`wash()`), radial pigment pools (`dry()`), and per-pixel paper grain, then a single `drawImage()` blits the room each frame.
+- **Background (`paint.ts`, `rooms.ts`, `downstairs.ts`):** no black ink anywhere, muted palette, pale behind the boss so its outline reads cleanly. Each of the eight rooms is painted **once per viewport resize** onto an offscreen canvas at `0.62×` resolution: polygons receive three slightly jittered translucent coats (`wash()`), radial pigment pools (`dry()`), and per-pixel paper grain, then a single `drawImage()` blits the room each frame.
+- **Storybook stills (`story.ts`, `stills.ts`):** the Story menu's chapter cards carry no image assets either — `drawStill()` composites the same `paintRoom()` backdrop and each boss's `portrait()` into a held 640×360 frame with multiply/screen lighting tints (midnight blue for the opening, warm morning gold for each floor's ending), so any art update keeps the storybook in sync automatically.
 
 ### Stroke lettering and procedural dust
 
@@ -79,7 +95,7 @@ Finally, `main.ts` paints one 220×220 canvas of translucent warm speckles into 
 
 ## A 1930s hotel dance band in Web Audio
 
-Every stage has its own original 32-bar arrangement in `ding/songs.ts` (`foxtrot`, `softshoe`, `waltz`, `stomp`), written as chord symbols and half-beat melody strings:
+Every stage has its own original 32-bar arrangement in `ding/songs.ts` — `foxtrot`, `softshoe`, `waltz`, and `stomp` upstairs, followed by a washboard `polka`, typewriter `quickstep`, 12-bar `boogie`, and frantic G-minor `chase` downstairs — written as chord symbols and half-beat melody strings:
 
 ```ts
 // From ding/songs.ts — opening bars of the lobby foxtrot
@@ -91,7 +107,7 @@ const LOBBY = [
 ]
 ```
 
-Every tune hides the same two short repeated notes (`ding, ding`) somewhere in its chorus, and each boss phase brings more players into the room: round 1 starts sparse, round 2 adds off-beat banjo chops, trombone slides, or adding-machine woodblocks, and round 3 layers clarinets, xylophone rolls, and growling brass.
+Every tune hides the same two short repeated notes (`ding, ding`) somewhere in its chorus, and each boss phase brings more players into the room: round 1 starts sparse, round 2 adds off-beat banjo chops, trombone slides, adding-machine woodblocks, or knocking boiler pipes, and round 3 layers clarinets, xylophone rolls, and growling brass. On **The Fire Bell**, the `chase` rhythm section drops down to just a quiet tuba pulse while the boss clangs its pattern so the player can lock onto the rhythm by ear.
 
 ### Putting the band on film, leaving cues dry
 
@@ -102,7 +118,7 @@ What makes `ding/instruments.ts` sound like 1930 rather than a generic chiptune 
 - A `DelayNode` modulated by two oscillators: `0.65 Hz` for reel wow and `9.3 Hz` for sprocket flutter.
 - A short 0.32 s exponentially decaying noise convolver for a small recording room.
 
-Crucially, **gameplay sound effects bypass `onFilm()`** and go straight to the room bus. The player's desk bell (`strike()`), warning calls, and impact hits stay crisp above the warm, compressed band — and the bell is never dissonant because `band.ts` pitches every ring to the current bar's chord (`chordAt(n).notes[2] + 24`). Even better, the chord voicings in `songs.ts` are constructed so that across *all* chords, lane 0's note is always lower than lane 1's, and lane 1's is always lower than lane 2's — meaning The Lift's audio calls climb left to right even when the harmony shifts underneath.
+Crucially, **gameplay sound effects bypass `onFilm()`** and go straight to the room bus (with separate music and sound-effect volume sliders in `options.ts` scaled on a perceptual `step^1.5` curve). The player's desk bell (`strike()`), warning calls, and impact hits stay crisp above the warm, compressed band — and the bell is never dissonant because `band.ts` pitches every ring to the current bar's chord (`chordAt(n).notes[2] + 24`). Even better, the chord voicings in `songs.ts` are constructed so that across *all* chords, lane 0's note is always lower than lane 1's, and lane 1's is always lower than lane 2's — meaning The Lift's audio calls climb left to right even when the harmony shifts underneath.
 
 ### Keeping Web Audio smooth on slow phones
 
@@ -113,21 +129,27 @@ Two practical tricks in `band.ts` and `instruments.ts` prevent audio scheduling 
 
 ## Proving a rhythm game is fair (and in tune) in CI
 
-Because `rules.ts`, `stages.ts`, `songs.ts`, and `save.ts` have zero browser dependencies, the test suite treats game balance and musicality as executable invariants.
+Because `rules.ts`, `stages.ts`, `songs.ts`, `save.ts`, `story.ts`, and `options.ts` have zero browser dependencies, six headless test suites treat game balance, progression, and musicality as executable invariants.
 
 ### Playing hundreds of fights with simulated humans (`ding/rules_test.ts`)
 
-Instead of testing only single-tick edge cases, `rules_test.ts` simulates full fights across all four stages and both difficulties using parameterized players:
+Instead of testing only single-tick edge cases, `rules_test.ts` simulates full fights across all eight stages and both difficulties using parameterized players:
 
 - **`reader()` (perfect)** at **240, 60, and 20 fps** — must win 100% of runs with all 3 hearts intact at every frame rate.
-- **`DECENT` and `BEGINNER`** — Gaussian timing spread (`bell()`), reaction delay, occasional slips, and forgotten Lift calls — must land inside calibrated win-rate, heart, and duration bands (`50–120 s` per fight, Easy friendly to beginners without being a free pass, Hard demanding real mastery while still letting beginners reach the final round often enough to unlock the next stage).
-- **Degenerate bots** (`idle`, `masher`, `dodger`, `mashingDodger`, `stander`) — every single one must win `< 5%` of fights, proving you cannot cheese a boss by hopping well and mashing space.
-- **Stage-mechanic proofs:** on The Lift, a `DECENT` bot with `forgets: 1` (never reading the lamps) must lose at least 20 percentage points of win rate compared to the same hands looking at the lamps. On The Bill, a bot with `trusts: true` (ignoring returned items) must drop by at least 30 percentage points.
+- **`DECENT` and `BEGINNER`** — Gaussian timing spread (`bell()`), reaction delay, occasional slips, and forgotten calls — must land inside calibrated win-rate, heart, and duration bands (`50–120 s` per fight, Easy friendly to beginners without being a free pass, Hard demanding real mastery while still letting beginners reach the final round often enough to unlock the next stage).
+- **Degenerate bots** (`idle`, `masher`, `dodger`, `mashingDodger`, `stander`) — every single one must win `< 5%` of fights, proving you cannot cheese any boss by hopping well and mashing space.
+- **Per-boss mechanic proofs:**
+  - **The Lift:** a `DECENT` bot with `forgets: 1` (never reading the lamps) must lose at least 20 percentage points of win rate.
+  - **The Bill:** a bot with `trusts: true` (ignoring returned items) must drop by at least 30 percentage points.
+  - **The Washing Machine:** checks >1,000 clothesline items to ensure no two ever overlap closer than `0.4` of a spot and every item stays in view for at least `1.2 s` before landing.
+  - **The Switchboard:** a bot acting on the first plug (`fixed: true`) must drop >30 percentage points, 25–75% of cords must move, and every swap must leave >`0.9 s` to react.
+  - **The Boiler:** ignoring steam warnings (`steamed: true`) must drop win rate by >20 percentage points — and across >1,000 landings, `boxed === 0` proves steam never traps the bell under an unavoidable big hazard.
+  - **The Fire Bell:** a bot playing strictly by eye (`deaf: true`, ignoring the clanged rhythm) must drop >30 percentage points, and every item must land *exact* to the beat one bar after its clang.
 - **SHA-256 regression lock:** `TRUNK_AS_IT_WAS` hashes the full event stream of 8 seeded Trunk fights so refactors cannot subtly alter timing on the original boss.
 
 ### Unit-testing music theory (`ding/songs_test.ts`)
 
-You cannot listen to a unit test, so `songs_test.ts` checks everything that can be verified on paper across all four 32-bar tunes:
+You cannot listen to a unit test, so `songs_test.ts` checks everything that can be verified on paper across all eight 32-bar tunes:
 
 - Every sustained or chord-change melody note belongs to the active chord (including the 9th) or steps directly into a chord tone on the next note.
 - Every tune stays within trumpet range (MIDI `69–88`), carries the two-note `ding, ding` motif, and keeps playing through band breaks.
@@ -135,10 +157,10 @@ You cannot listen to a unit test, so `songs_test.ts` checks everything that can 
 
 ### Retune-proof saves (`ding/save.ts`)
 
-When you rebalance a boss's BPM or hit count, old speed records become unbeatable or meaningless. `save.ts` stores a structural fingerprint — `fightKey()` (hits, BPM, gap, call timings per phase) — beside each saved best time. If a stage is retuned, incomparable speed records are quietly set aside while keeping the player's unlocks and completion count intact.
+When you rebalance a boss's BPM, hit count, or telegraph timing, old speed records become unbeatable or meaningless. `save.ts` stores a structural fingerprint — `fightKey()` (hits, BPM, gap, call/echo timings, clothesline mark lead, and switchboard plug/swap timings per phase) — beside each saved best time. If a stage is retuned, incomparable speed records are quietly set aside while keeping the player's unlocks and completion count intact.
 
 ## What the constraint bought
 
-Dropping engines and external media did not make **Ding!** smaller in ambition — it forced every piece of the game to become explicit, inspectable data. Boss behavior is a table of beats, animation is two clocks and a wobble function, the band is 32 bars of ASCII chords through a virtual film strip, and balance is a suite of simulated players that runs in seconds.
+Dropping engines and external media did not cap **Ding!** at a small prototype — doubling the hotel from four bosses to eight did not require a single new asset pipeline. Boss behavior stayed a table of beats, animation stayed two clocks and a wobble function, storybook stills reused the existing room painters and character portraits, the band grew to eight 32-bar ASCII charts through the same virtual film strip, and every new downstairs gimmick shipped with a simulated-bot proof that it works.
 
 You can play it right now at **[greentea524.github.io/games/ding](https://greentea524.github.io/games/ding/)** or browse the source in the [Web Games repository](https://github.com/greentea524/games).
